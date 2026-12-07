@@ -3,7 +3,6 @@ import { Vec3 } from '../math/Vec3'
 import { Mat3 } from '../math/Mat3'
 import { Quaternion } from '../math/Quaternion'
 import { AABB } from '../collision/AABB'
-import { Box } from '../shapes/Box'
 import type { Shape } from '../shapes/Shape'
 import type { Material } from '../material/Material'
 import type { World } from '../world/World'
@@ -893,19 +892,57 @@ export class Body extends EventTarget {
    * Should be called whenever you change the body shape or mass.
    */
   updateMassProperties(): void {
-    const halfExtents = Body_updateMassProperties_halfExtents
-
-    this.invMass = this.mass > 0 ? 1.0 / this.mass : 0
     const I = this.inertia
     const fixed = this.fixedRotation
 
-    this.updateAABB()
-    halfExtents.set(
-      (this.aabb.upperBound.x - this.aabb.lowerBound.x) / 2,
-      (this.aabb.upperBound.y - this.aabb.lowerBound.y) / 2,
-      (this.aabb.upperBound.z - this.aabb.lowerBound.z) / 2
-    )
-    Box.calculateInertia(halfExtents, this.mass, I)
+    if (this.mass <= 0) {
+      this.invMass = 0
+      I.set(0, 0, 0)
+      this.invInertia.set(0, 0, 0)
+      this.updateInertiaWorld(true)
+      return
+    }
+
+    this.invMass = 1.0 / this.mass
+
+    // Sum the inertia of each shape, resolved in body space.
+    // Previously this used the body AABB, which gave every cylinder with the
+    // same AABB (and even cones) the same inertia and ignored shape orientation.
+    I.set(0, 0, 0)
+
+    const shapes = this.shapes
+    const shapeOffsets = this.shapeOffsets
+    const shapeOrientations = this.shapeOrientations
+    const N = shapes.length
+    const shapeInertia = Body_updateMassProperties_shapeInertia
+    const rotation = Body_updateMassProperties_rotation
+    const rotationTransposed = Body_updateMassProperties_rotationTransposed
+    const rotatedInertia = Body_updateMassProperties_rotatedInertia
+
+    for (let i = 0; i !== N; i++) {
+      const shape = shapes[i]
+      shape.calculateLocalInertia(this.mass, shapeInertia)
+
+      const orientation = shapeOrientations[i]
+      // Rotate the shape's local inertia tensor into body space: I' = R I R^T
+      rotation.setRotationFromQuaternion(orientation)
+      rotation.transpose(rotationTransposed)
+      // R * diag(I)
+      rotation.scale(shapeInertia, rotatedInertia)
+      // (R * diag(I)) * R^T
+      rotatedInertia.mmult(rotationTransposed, rotatedInertia)
+
+      // Shape offsets are already given in body space.
+      const r = shapeOffsets[i]
+      const r2 = r.lengthSquared()
+
+      // Parallel axis theorem: I += I' + m*(|r|^2 * Identity - r r^T)
+      const m = this.mass
+      const e = rotatedInertia.elements
+      I.x += e[0] + m * (r2 - r.x * r.x)
+      I.y += e[4] + m * (r2 - r.y * r.y)
+      I.z += e[8] + m * (r2 - r.z * r.z)
+    }
 
     this.invInertia.set(
       I.x > 0 && !fixed ? 1.0 / I.x : 0,
@@ -1011,4 +1048,7 @@ const Body_applyImpulse_rotVelo = new Vec3()
 const Body_applyLocalImpulse_worldImpulse = new Vec3()
 const Body_applyLocalImpulse_relativePoint = new Vec3()
 
-const Body_updateMassProperties_halfExtents = new Vec3()
+const Body_updateMassProperties_shapeInertia = new Vec3()
+const Body_updateMassProperties_rotation = new Mat3()
+const Body_updateMassProperties_rotationTransposed = new Mat3()
+const Body_updateMassProperties_rotatedInertia = new Mat3()

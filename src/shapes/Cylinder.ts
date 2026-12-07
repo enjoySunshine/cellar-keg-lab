@@ -95,4 +95,46 @@ export class Cylinder extends ConvexPolyhedron {
     this.height = height
     this.numSegments = numSegments
   }
+
+  /**
+   * Get the volume of the cylinder (or cone frustum), computed from its radii and height.
+   * The number of segments only affects the faceting of the hull, not the volume.
+   */
+  volume(): number {
+    const rt = this.radiusTop
+    const rb = this.radiusBottom
+    const h = this.height
+    return (Math.PI * h * (rt * rt + rt * rb + rb * rb)) / 3.0
+  }
+
+  /**
+   * Calculates the inertia in the local frame for this shape.
+   * The cylinder is aligned with the local Y axis.
+   */
+  calculateLocalInertia(mass: number, target: Vec3): void {
+    const rt = this.radiusTop
+    const rb = this.radiusBottom
+    const h = this.height
+
+    // Axial inertia. Use the exact expression for a solid cone frustum,
+    // which reduces to m*r^2/2 when the two radii are equal.
+    let axial: number
+    if (Math.abs(rt - rb) < 1e-9) {
+      axial = (mass * rt * rt) / 2.0
+    } else {
+      const rt2 = rt * rt
+      const rb2 = rb * rb
+      const numerator = rt2 * rt2 + rt2 * rt * rb + rt2 * rb2 + rt * rb2 * rb + rb2 * rb2
+      const denominator = rt2 + rt * rb + rb2
+      axial = (3.0 / 10.0) * mass * (numerator / denominator)
+    }
+
+    // Transverse inertia. For a solid cylinder this is m*(3*r^2+h^2)/12.
+    const rMean = (rt + rb) / 2.0
+    const transverse = (mass * (3.0 * rMean * rMean + h * h)) / 12.0
+
+    target.x = transverse
+    target.y = axial
+    target.z = transverse
+  }
 }

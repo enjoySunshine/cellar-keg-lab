@@ -1948,1323 +1948,6 @@ const sfv_t1 = new Vec3();
 const sfv_t2 = new Vec3();
 
 /**
- * The available shape types.
- */
-const SHAPE_TYPES = {
-  /** SPHERE */
-  SPHERE: 1,
-
-  /** PLANE */
-  PLANE: 2,
-
-  /** BOX */
-  BOX: 4,
-
-  /** COMPOUND */
-  COMPOUND: 8,
-
-  /** CONVEXPOLYHEDRON */
-  CONVEXPOLYHEDRON: 16,
-
-  /** HEIGHTFIELD */
-  HEIGHTFIELD: 32,
-
-  /** PARTICLE */
-  PARTICLE: 64,
-
-  /** CYLINDER */
-  CYLINDER: 128,
-
-  /** TRIMESH */
-  TRIMESH: 256
-};
-/**
- * ShapeType
- */
-
-/**
- * Base class for shapes
- */
-class Shape {
-  /**
-   * Identifier of the Shape.
-   */
-
-  /**
-   * The type of this shape. Must be set to an int > 0 by subclasses.
-   */
-
-  /**
-   * The local bounding sphere radius of this shape.
-   */
-
-  /**
-   * Whether to produce contact forces when in contact with other bodies. Note that contacts will be generated, but they will be disabled.
-   * @default true
-   */
-
-  /**
-   * @default 1
-   */
-
-  /**
-   * @default -1
-   */
-
-  /**
-   * Optional material of the shape that regulates contact properties.
-   */
-
-  /**
-   * The body to which the shape is added to.
-   */
-
-  /**
-   * All the Shape types.
-   */
-  constructor(options) {
-    if (options === void 0) {
-      options = {};
-    }
-
-    this.id = Shape.idCounter++;
-    this.type = options.type || 0;
-    this.boundingSphereRadius = 0;
-    this.collisionResponse = options.collisionResponse ? options.collisionResponse : true;
-    this.collisionFilterGroup = options.collisionFilterGroup !== undefined ? options.collisionFilterGroup : 1;
-    this.collisionFilterMask = options.collisionFilterMask !== undefined ? options.collisionFilterMask : -1;
-    this.material = options.material ? options.material : null;
-    this.body = null;
-  }
-  /**
-   * Computes the bounding sphere radius.
-   * The result is stored in the property `.boundingSphereRadius`
-   */
-
-
-  updateBoundingSphereRadius() {
-    throw `computeBoundingSphereRadius() not implemented for shape type ${this.type}`;
-  }
-  /**
-   * Get the volume of this shape
-   */
-
-
-  volume() {
-    throw `volume() not implemented for shape type ${this.type}`;
-  }
-  /**
-   * Calculates the inertia in the local frame for this shape.
-   * @see http://en.wikipedia.org/wiki/List_of_moments_of_inertia
-   */
-
-
-  calculateLocalInertia(mass, target) {
-    throw `calculateLocalInertia() not implemented for shape type ${this.type}`;
-  }
-  /**
-   * @todo use abstract for these kind of methods
-   */
-
-
-  calculateWorldAABB(pos, quat, min, max) {
-    throw `calculateWorldAABB() not implemented for shape type ${this.type}`;
-  }
-
-}
-Shape.idCounter = 0;
-Shape.types = SHAPE_TYPES;
-
-/**
- * Transformation utilities.
- */
-class Transform {
-  /**
-   * position
-   */
-
-  /**
-   * quaternion
-   */
-  constructor(options) {
-    if (options === void 0) {
-      options = {};
-    }
-
-    this.position = new Vec3();
-    this.quaternion = new Quaternion();
-
-    if (options.position) {
-      this.position.copy(options.position);
-    }
-
-    if (options.quaternion) {
-      this.quaternion.copy(options.quaternion);
-    }
-  }
-  /**
-   * Get a global point in local transform coordinates.
-   */
-
-
-  pointToLocal(worldPoint, result) {
-    return Transform.pointToLocalFrame(this.position, this.quaternion, worldPoint, result);
-  }
-  /**
-   * Get a local point in global transform coordinates.
-   */
-
-
-  pointToWorld(localPoint, result) {
-    return Transform.pointToWorldFrame(this.position, this.quaternion, localPoint, result);
-  }
-  /**
-   * vectorToWorldFrame
-   */
-
-
-  vectorToWorldFrame(localVector, result) {
-    if (result === void 0) {
-      result = new Vec3();
-    }
-
-    this.quaternion.vmult(localVector, result);
-    return result;
-  }
-  /**
-   * pointToLocalFrame
-   */
-
-
-  static pointToLocalFrame(position, quaternion, worldPoint, result) {
-    if (result === void 0) {
-      result = new Vec3();
-    }
-
-    worldPoint.vsub(position, result);
-    quaternion.conjugate(tmpQuat$1);
-    tmpQuat$1.vmult(result, result);
-    return result;
-  }
-  /**
-   * pointToWorldFrame
-   */
-
-
-  static pointToWorldFrame(position, quaternion, localPoint, result) {
-    if (result === void 0) {
-      result = new Vec3();
-    }
-
-    quaternion.vmult(localPoint, result);
-    result.vadd(position, result);
-    return result;
-  }
-  /**
-   * vectorToWorldFrame
-   */
-
-
-  static vectorToWorldFrame(quaternion, localVector, result) {
-    if (result === void 0) {
-      result = new Vec3();
-    }
-
-    quaternion.vmult(localVector, result);
-    return result;
-  }
-  /**
-   * vectorToLocalFrame
-   */
-
-
-  static vectorToLocalFrame(position, quaternion, worldVector, result) {
-    if (result === void 0) {
-      result = new Vec3();
-    }
-
-    quaternion.w *= -1;
-    quaternion.vmult(worldVector, result);
-    quaternion.w *= -1;
-    return result;
-  }
-
-}
-const tmpQuat$1 = new Quaternion();
-
-/**
- * A set of polygons describing a convex shape.
- *
- * The shape MUST be convex for the code to work properly. No polygons may be coplanar (contained
- * in the same 3D plane), instead these should be merged into one polygon.
- *
- * @author qiao / https://github.com/qiao (original author, see https://github.com/qiao/three.js/commit/85026f0c769e4000148a67d45a9e9b9c5108836f)
- * @see https://www.altdevblogaday.com/2011/05/13/contact-generation-between-3d-convex-meshes/
- *
- * @todo Move the clipping functions to ContactGenerator?
- * @todo Automatically merge coplanar polygons in constructor.
- * @example
- *     const convexShape = new CANNON.ConvexPolyhedron({ vertices, faces })
- *     const convexBody = new CANNON.Body({ mass: 1, shape: convexShape })
- *     world.addBody(convexBody)
- */
-class ConvexPolyhedron extends Shape {
-  /** vertices */
-
-  /**
-   * Array of integer arrays, indicating which vertices each face consists of
-   */
-
-  /** faceNormals */
-
-  /** worldVertices */
-
-  /** worldVerticesNeedsUpdate */
-
-  /** worldFaceNormals */
-
-  /** worldFaceNormalsNeedsUpdate */
-
-  /**
-   * If given, these locally defined, normalized axes are the only ones being checked when doing separating axis check.
-   */
-
-  /** uniqueEdges */
-
-  /**
-   * @param vertices An array of Vec3's
-   * @param faces Array of integer arrays, describing which vertices that is included in each face.
-   */
-  constructor(props) {
-    if (props === void 0) {
-      props = {};
-    }
-
-    const {
-      vertices = [],
-      faces = [],
-      normals = [],
-      axes,
-      boundingSphereRadius
-    } = props;
-    super({
-      type: Shape.types.CONVEXPOLYHEDRON
-    });
-    this.vertices = vertices;
-    this.faces = faces;
-    this.faceNormals = normals;
-
-    if (this.faceNormals.length === 0) {
-      this.computeNormals();
-    }
-
-    if (!boundingSphereRadius) {
-      this.updateBoundingSphereRadius();
-    } else {
-      this.boundingSphereRadius = boundingSphereRadius;
-    }
-
-    this.worldVertices = []; // World transformed version of .vertices
-
-    this.worldVerticesNeedsUpdate = true;
-    this.worldFaceNormals = []; // World transformed version of .faceNormals
-
-    this.worldFaceNormalsNeedsUpdate = true;
-    this.uniqueAxes = axes ? axes.slice() : null;
-    this.uniqueEdges = [];
-    this.computeEdges();
-  }
-  /**
-   * Computes uniqueEdges
-   */
-
-
-  computeEdges() {
-    const faces = this.faces;
-    const vertices = this.vertices;
-    const edges = this.uniqueEdges;
-    edges.length = 0;
-    const edge = new Vec3();
-
-    for (let i = 0; i !== faces.length; i++) {
-      const face = faces[i];
-      const numVertices = face.length;
-
-      for (let j = 0; j !== numVertices; j++) {
-        const k = (j + 1) % numVertices;
-        vertices[face[j]].vsub(vertices[face[k]], edge);
-        edge.normalize();
-        let found = false;
-
-        for (let p = 0; p !== edges.length; p++) {
-          if (edges[p].almostEquals(edge) || edges[p].almostEquals(edge)) {
-            found = true;
-            break;
-          }
-        }
-
-        if (!found) {
-          edges.push(edge.clone());
-        }
-      }
-    }
-  }
-  /**
-   * Compute the normals of the faces.
-   * Will reuse existing Vec3 objects in the `faceNormals` array if they exist.
-   */
-
-
-  computeNormals() {
-    this.faceNormals.length = this.faces.length; // Generate normals
-
-    for (let i = 0; i < this.faces.length; i++) {
-      // Check so all vertices exists for this face
-      for (let j = 0; j < this.faces[i].length; j++) {
-        if (!this.vertices[this.faces[i][j]]) {
-          throw new Error(`Vertex ${this.faces[i][j]} not found!`);
-        }
-      }
-
-      const n = this.faceNormals[i] || new Vec3();
-      this.getFaceNormal(i, n);
-      n.negate(n);
-      this.faceNormals[i] = n;
-      const vertex = this.vertices[this.faces[i][0]];
-
-      if (n.dot(vertex) < 0) {
-        console.error(`.faceNormals[${i}] = Vec3(${n.toString()}) looks like it points into the shape? The vertices follow. Make sure they are ordered CCW around the normal, using the right hand rule.`);
-
-        for (let j = 0; j < this.faces[i].length; j++) {
-          console.warn(`.vertices[${this.faces[i][j]}] = Vec3(${this.vertices[this.faces[i][j]].toString()})`);
-        }
-      }
-    }
-  }
-  /**
-   * Compute the normal of a face from its vertices
-   */
-
-
-  getFaceNormal(i, target) {
-    const f = this.faces[i];
-    const va = this.vertices[f[0]];
-    const vb = this.vertices[f[1]];
-    const vc = this.vertices[f[2]];
-    ConvexPolyhedron.computeNormal(va, vb, vc, target);
-  }
-  /**
-   * Get face normal given 3 vertices
-   */
-
-
-  static computeNormal(va, vb, vc, target) {
-    const cb = new Vec3();
-    const ab = new Vec3();
-    vb.vsub(va, ab);
-    vc.vsub(vb, cb);
-    cb.cross(ab, target);
-
-    if (!target.isZero()) {
-      target.normalize();
-    }
-  }
-  /**
-   * @param minDist Clamp distance
-   * @param result The an array of contact point objects, see clipFaceAgainstHull
-   */
-
-
-  clipAgainstHull(posA, quatA, hullB, posB, quatB, separatingNormal, minDist, maxDist, result) {
-    const WorldNormal = new Vec3();
-    let closestFaceB = -1;
-    let dmax = -Number.MAX_VALUE;
-
-    for (let face = 0; face < hullB.faces.length; face++) {
-      WorldNormal.copy(hullB.faceNormals[face]);
-      quatB.vmult(WorldNormal, WorldNormal);
-      const d = WorldNormal.dot(separatingNormal);
-
-      if (d > dmax) {
-        dmax = d;
-        closestFaceB = face;
-      }
-    }
-
-    const worldVertsB1 = [];
-
-    for (let i = 0; i < hullB.faces[closestFaceB].length; i++) {
-      const b = hullB.vertices[hullB.faces[closestFaceB][i]];
-      const worldb = new Vec3();
-      worldb.copy(b);
-      quatB.vmult(worldb, worldb);
-      posB.vadd(worldb, worldb);
-      worldVertsB1.push(worldb);
-    }
-
-    if (closestFaceB >= 0) {
-      this.clipFaceAgainstHull(separatingNormal, posA, quatA, worldVertsB1, minDist, maxDist, result);
-    }
-  }
-  /**
-   * Find the separating axis between this hull and another
-   * @param target The target vector to save the axis in
-   * @return Returns false if a separation is found, else true
-   */
-
-
-  findSeparatingAxis(hullB, posA, quatA, posB, quatB, target, faceListA, faceListB) {
-    const faceANormalWS3 = new Vec3();
-    const Worldnormal1 = new Vec3();
-    const deltaC = new Vec3();
-    const worldEdge0 = new Vec3();
-    const worldEdge1 = new Vec3();
-    const Cross = new Vec3();
-    let dmin = Number.MAX_VALUE;
-    const hullA = this;
-
-    if (!hullA.uniqueAxes) {
-      const numFacesA = faceListA ? faceListA.length : hullA.faces.length; // Test face normals from hullA
-
-      for (let i = 0; i < numFacesA; i++) {
-        const fi = faceListA ? faceListA[i] : i; // Get world face normal
-
-        faceANormalWS3.copy(hullA.faceNormals[fi]);
-        quatA.vmult(faceANormalWS3, faceANormalWS3);
-        const d = hullA.testSepAxis(faceANormalWS3, hullB, posA, quatA, posB, quatB);
-
-        if (d === false) {
-          return false;
-        }
-
-        if (d < dmin) {
-          dmin = d;
-          target.copy(faceANormalWS3);
-        }
-      }
-    } else {
-      // Test unique axes
-      for (let i = 0; i !== hullA.uniqueAxes.length; i++) {
-        // Get world axis
-        quatA.vmult(hullA.uniqueAxes[i], faceANormalWS3);
-        const d = hullA.testSepAxis(faceANormalWS3, hullB, posA, quatA, posB, quatB);
-
-        if (d === false) {
-          return false;
-        }
-
-        if (d < dmin) {
-          dmin = d;
-          target.copy(faceANormalWS3);
-        }
-      }
-    }
-
-    if (!hullB.uniqueAxes) {
-      // Test face normals from hullB
-      const numFacesB = faceListB ? faceListB.length : hullB.faces.length;
-
-      for (let i = 0; i < numFacesB; i++) {
-        const fi = faceListB ? faceListB[i] : i;
-        Worldnormal1.copy(hullB.faceNormals[fi]);
-        quatB.vmult(Worldnormal1, Worldnormal1);
-        const d = hullA.testSepAxis(Worldnormal1, hullB, posA, quatA, posB, quatB);
-
-        if (d === false) {
-          return false;
-        }
-
-        if (d < dmin) {
-          dmin = d;
-          target.copy(Worldnormal1);
-        }
-      }
-    } else {
-      // Test unique axes in B
-      for (let i = 0; i !== hullB.uniqueAxes.length; i++) {
-        quatB.vmult(hullB.uniqueAxes[i], Worldnormal1);
-        const d = hullA.testSepAxis(Worldnormal1, hullB, posA, quatA, posB, quatB);
-
-        if (d === false) {
-          return false;
-        }
-
-        if (d < dmin) {
-          dmin = d;
-          target.copy(Worldnormal1);
-        }
-      }
-    } // Test edges
-
-
-    for (let e0 = 0; e0 !== hullA.uniqueEdges.length; e0++) {
-      // Get world edge
-      quatA.vmult(hullA.uniqueEdges[e0], worldEdge0);
-
-      for (let e1 = 0; e1 !== hullB.uniqueEdges.length; e1++) {
-        // Get world edge 2
-        quatB.vmult(hullB.uniqueEdges[e1], worldEdge1);
-        worldEdge0.cross(worldEdge1, Cross);
-
-        if (!Cross.almostZero()) {
-          Cross.normalize();
-          const dist = hullA.testSepAxis(Cross, hullB, posA, quatA, posB, quatB);
-
-          if (dist === false) {
-            return false;
-          }
-
-          if (dist < dmin) {
-            dmin = dist;
-            target.copy(Cross);
-          }
-        }
-      }
-    }
-
-    posB.vsub(posA, deltaC);
-
-    if (deltaC.dot(target) > 0.0) {
-      target.negate(target);
-    }
-
-    return true;
-  }
-  /**
-   * Test separating axis against two hulls. Both hulls are projected onto the axis and the overlap size is returned if there is one.
-   * @return The overlap depth, or FALSE if no penetration.
-   */
-
-
-  testSepAxis(axis, hullB, posA, quatA, posB, quatB) {
-    const hullA = this;
-    ConvexPolyhedron.project(hullA, axis, posA, quatA, maxminA);
-    ConvexPolyhedron.project(hullB, axis, posB, quatB, maxminB);
-    const maxA = maxminA[0];
-    const minA = maxminA[1];
-    const maxB = maxminB[0];
-    const minB = maxminB[1];
-
-    if (maxA < minB || maxB < minA) {
-      return false; // Separated
-    }
-
-    const d0 = maxA - minB;
-    const d1 = maxB - minA;
-    const depth = d0 < d1 ? d0 : d1;
-    return depth;
-  }
-  /**
-   * calculateLocalInertia
-   */
-
-
-  calculateLocalInertia(mass, target) {
-    // Approximate with box inertia
-    const aabbmax = new Vec3();
-    const aabbmin = new Vec3();
-    this.computeLocalAABB(aabbmin, aabbmax);
-    const x = aabbmax.x - aabbmin.x;
-    const y = aabbmax.y - aabbmin.y;
-    const z = aabbmax.z - aabbmin.z;
-    target.x = 1.0 / 12.0 * mass * (2 * y * 2 * y + 2 * z * 2 * z);
-    target.y = 1.0 / 12.0 * mass * (2 * x * 2 * x + 2 * z * 2 * z);
-    target.z = 1.0 / 12.0 * mass * (2 * y * 2 * y + 2 * x * 2 * x);
-  }
-  /**
-   * @param face_i Index of the face
-   */
-
-
-  getPlaneConstantOfFace(face_i) {
-    const f = this.faces[face_i];
-    const n = this.faceNormals[face_i];
-    const v = this.vertices[f[0]];
-    const c = -n.dot(v);
-    return c;
-  }
-  /**
-   * Clip a face against a hull.
-   * @param worldVertsB1 An array of Vec3 with vertices in the world frame.
-   * @param minDist Distance clamping
-   * @param Array result Array to store resulting contact points in. Will be objects with properties: point, depth, normal. These are represented in world coordinates.
-   */
-
-
-  clipFaceAgainstHull(separatingNormal, posA, quatA, worldVertsB1, minDist, maxDist, result) {
-    const faceANormalWS = new Vec3();
-    const edge0 = new Vec3();
-    const WorldEdge0 = new Vec3();
-    const worldPlaneAnormal1 = new Vec3();
-    const planeNormalWS1 = new Vec3();
-    const worldA1 = new Vec3();
-    const localPlaneNormal = new Vec3();
-    const planeNormalWS = new Vec3();
-    const hullA = this;
-    const worldVertsB2 = [];
-    const pVtxIn = worldVertsB1;
-    const pVtxOut = worldVertsB2;
-    let closestFaceA = -1;
-    let dmin = Number.MAX_VALUE; // Find the face with normal closest to the separating axis
-
-    for (let face = 0; face < hullA.faces.length; face++) {
-      faceANormalWS.copy(hullA.faceNormals[face]);
-      quatA.vmult(faceANormalWS, faceANormalWS);
-      const d = faceANormalWS.dot(separatingNormal);
-
-      if (d < dmin) {
-        dmin = d;
-        closestFaceA = face;
-      }
-    }
-
-    if (closestFaceA < 0) {
-      return;
-    } // Get the face and construct connected faces
-
-
-    const polyA = hullA.faces[closestFaceA];
-    polyA.connectedFaces = [];
-
-    for (let i = 0; i < hullA.faces.length; i++) {
-      for (let j = 0; j < hullA.faces[i].length; j++) {
-        if (
-        /* Sharing a vertex*/
-        polyA.indexOf(hullA.faces[i][j]) !== -1 &&
-        /* Not the one we are looking for connections from */
-        i !== closestFaceA &&
-        /* Not already added */
-        polyA.connectedFaces.indexOf(i) === -1) {
-          polyA.connectedFaces.push(i);
-        }
-      }
-    } // Clip the polygon to the back of the planes of all faces of hull A,
-    // that are adjacent to the witness face
-
-
-    const numVerticesA = polyA.length;
-
-    for (let i = 0; i < numVerticesA; i++) {
-      const a = hullA.vertices[polyA[i]];
-      const b = hullA.vertices[polyA[(i + 1) % numVerticesA]];
-      a.vsub(b, edge0);
-      WorldEdge0.copy(edge0);
-      quatA.vmult(WorldEdge0, WorldEdge0);
-      posA.vadd(WorldEdge0, WorldEdge0);
-      worldPlaneAnormal1.copy(this.faceNormals[closestFaceA]);
-      quatA.vmult(worldPlaneAnormal1, worldPlaneAnormal1);
-      posA.vadd(worldPlaneAnormal1, worldPlaneAnormal1);
-      WorldEdge0.cross(worldPlaneAnormal1, planeNormalWS1);
-      planeNormalWS1.negate(planeNormalWS1);
-      worldA1.copy(a);
-      quatA.vmult(worldA1, worldA1);
-      posA.vadd(worldA1, worldA1);
-      const otherFace = polyA.connectedFaces[i];
-      localPlaneNormal.copy(this.faceNormals[otherFace]);
-      const localPlaneEq = this.getPlaneConstantOfFace(otherFace);
-      planeNormalWS.copy(localPlaneNormal);
-      quatA.vmult(planeNormalWS, planeNormalWS);
-      const planeEqWS = localPlaneEq - planeNormalWS.dot(posA); // Clip face against our constructed plane
-
-      this.clipFaceAgainstPlane(pVtxIn, pVtxOut, planeNormalWS, planeEqWS); // Throw away all clipped points, but save the remaining until next clip
-
-      while (pVtxIn.length) {
-        pVtxIn.shift();
-      }
-
-      while (pVtxOut.length) {
-        pVtxIn.push(pVtxOut.shift());
-      }
-    } // only keep contact points that are behind the witness face
-
-
-    localPlaneNormal.copy(this.faceNormals[closestFaceA]);
-    const localPlaneEq = this.getPlaneConstantOfFace(closestFaceA);
-    planeNormalWS.copy(localPlaneNormal);
-    quatA.vmult(planeNormalWS, planeNormalWS);
-    const planeEqWS = localPlaneEq - planeNormalWS.dot(posA);
-
-    for (let i = 0; i < pVtxIn.length; i++) {
-      let depth = planeNormalWS.dot(pVtxIn[i]) + planeEqWS; // ???
-
-      if (depth <= minDist) {
-        console.log(`clamped: depth=${depth} to minDist=${minDist}`);
-        depth = minDist;
-      }
-
-      if (depth <= maxDist) {
-        const point = pVtxIn[i];
-
-        if (depth <= 1e-6) {
-          const p = {
-            point,
-            normal: planeNormalWS,
-            depth
-          };
-          result.push(p);
-        }
-      }
-    }
-  }
-  /**
-   * Clip a face in a hull against the back of a plane.
-   * @param planeConstant The constant in the mathematical plane equation
-   */
-
-
-  clipFaceAgainstPlane(inVertices, outVertices, planeNormal, planeConstant) {
-    let n_dot_first;
-    let n_dot_last;
-    const numVerts = inVertices.length;
-
-    if (numVerts < 2) {
-      return outVertices;
-    }
-
-    let firstVertex = inVertices[inVertices.length - 1];
-    let lastVertex = inVertices[0];
-    n_dot_first = planeNormal.dot(firstVertex) + planeConstant;
-
-    for (let vi = 0; vi < numVerts; vi++) {
-      lastVertex = inVertices[vi];
-      n_dot_last = planeNormal.dot(lastVertex) + planeConstant;
-
-      if (n_dot_first < 0) {
-        if (n_dot_last < 0) {
-          // Start < 0, end < 0, so output lastVertex
-          const newv = new Vec3();
-          newv.copy(lastVertex);
-          outVertices.push(newv);
-        } else {
-          // Start < 0, end >= 0, so output intersection
-          const newv = new Vec3();
-          firstVertex.lerp(lastVertex, n_dot_first / (n_dot_first - n_dot_last), newv);
-          outVertices.push(newv);
-        }
-      } else {
-        if (n_dot_last < 0) {
-          // Start >= 0, end < 0 so output intersection and end
-          const newv = new Vec3();
-          firstVertex.lerp(lastVertex, n_dot_first / (n_dot_first - n_dot_last), newv);
-          outVertices.push(newv);
-          outVertices.push(lastVertex);
-        }
-      }
-
-      firstVertex = lastVertex;
-      n_dot_first = n_dot_last;
-    }
-
-    return outVertices;
-  }
-  /**
-   * Updates `.worldVertices` and sets `.worldVerticesNeedsUpdate` to false.
-   */
-
-
-  computeWorldVertices(position, quat) {
-    while (this.worldVertices.length < this.vertices.length) {
-      this.worldVertices.push(new Vec3());
-    }
-
-    const verts = this.vertices;
-    const worldVerts = this.worldVertices;
-
-    for (let i = 0; i !== this.vertices.length; i++) {
-      quat.vmult(verts[i], worldVerts[i]);
-      position.vadd(worldVerts[i], worldVerts[i]);
-    }
-
-    this.worldVerticesNeedsUpdate = false;
-  }
-
-  computeLocalAABB(aabbmin, aabbmax) {
-    const vertices = this.vertices;
-    aabbmin.set(Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE);
-    aabbmax.set(-Number.MAX_VALUE, -Number.MAX_VALUE, -Number.MAX_VALUE);
-
-    for (let i = 0; i < this.vertices.length; i++) {
-      const v = vertices[i];
-
-      if (v.x < aabbmin.x) {
-        aabbmin.x = v.x;
-      } else if (v.x > aabbmax.x) {
-        aabbmax.x = v.x;
-      }
-
-      if (v.y < aabbmin.y) {
-        aabbmin.y = v.y;
-      } else if (v.y > aabbmax.y) {
-        aabbmax.y = v.y;
-      }
-
-      if (v.z < aabbmin.z) {
-        aabbmin.z = v.z;
-      } else if (v.z > aabbmax.z) {
-        aabbmax.z = v.z;
-      }
-    }
-  }
-  /**
-   * Updates `worldVertices` and sets `worldVerticesNeedsUpdate` to false.
-   */
-
-
-  computeWorldFaceNormals(quat) {
-    const N = this.faceNormals.length;
-
-    while (this.worldFaceNormals.length < N) {
-      this.worldFaceNormals.push(new Vec3());
-    }
-
-    const normals = this.faceNormals;
-    const worldNormals = this.worldFaceNormals;
-
-    for (let i = 0; i !== N; i++) {
-      quat.vmult(normals[i], worldNormals[i]);
-    }
-
-    this.worldFaceNormalsNeedsUpdate = false;
-  }
-  /**
-   * updateBoundingSphereRadius
-   */
-
-
-  updateBoundingSphereRadius() {
-    // Assume points are distributed with local (0,0,0) as center
-    let max2 = 0;
-    const verts = this.vertices;
-
-    for (let i = 0; i !== verts.length; i++) {
-      const norm2 = verts[i].lengthSquared();
-
-      if (norm2 > max2) {
-        max2 = norm2;
-      }
-    }
-
-    this.boundingSphereRadius = Math.sqrt(max2);
-  }
-  /**
-   * calculateWorldAABB
-   */
-
-
-  calculateWorldAABB(pos, quat, min, max) {
-    const verts = this.vertices;
-    let minx;
-    let miny;
-    let minz;
-    let maxx;
-    let maxy;
-    let maxz;
-    let tempWorldVertex = new Vec3();
-
-    for (let i = 0; i < verts.length; i++) {
-      tempWorldVertex.copy(verts[i]);
-      quat.vmult(tempWorldVertex, tempWorldVertex);
-      pos.vadd(tempWorldVertex, tempWorldVertex);
-      const v = tempWorldVertex;
-
-      if (minx === undefined || v.x < minx) {
-        minx = v.x;
-      }
-
-      if (maxx === undefined || v.x > maxx) {
-        maxx = v.x;
-      }
-
-      if (miny === undefined || v.y < miny) {
-        miny = v.y;
-      }
-
-      if (maxy === undefined || v.y > maxy) {
-        maxy = v.y;
-      }
-
-      if (minz === undefined || v.z < minz) {
-        minz = v.z;
-      }
-
-      if (maxz === undefined || v.z > maxz) {
-        maxz = v.z;
-      }
-    }
-
-    min.set(minx, miny, minz);
-    max.set(maxx, maxy, maxz);
-  }
-  /**
-   * Get approximate convex volume
-   */
-
-
-  volume() {
-    return 4.0 * Math.PI * this.boundingSphereRadius / 3.0;
-  }
-  /**
-   * Get an average of all the vertices positions
-   */
-
-
-  getAveragePointLocal(target) {
-    if (target === void 0) {
-      target = new Vec3();
-    }
-
-    const verts = this.vertices;
-
-    for (let i = 0; i < verts.length; i++) {
-      target.vadd(verts[i], target);
-    }
-
-    target.scale(1 / verts.length, target);
-    return target;
-  }
-  /**
-   * Transform all local points. Will change the .vertices
-   */
-
-
-  transformAllPoints(offset, quat) {
-    const n = this.vertices.length;
-    const verts = this.vertices; // Apply rotation
-
-    if (quat) {
-      // Rotate vertices
-      for (let i = 0; i < n; i++) {
-        const v = verts[i];
-        quat.vmult(v, v);
-      } // Rotate face normals
-
-
-      for (let i = 0; i < this.faceNormals.length; i++) {
-        const v = this.faceNormals[i];
-        quat.vmult(v, v);
-      }
-      /*
-            // Rotate edges
-            for(let i=0; i<this.uniqueEdges.length; i++){
-                const v = this.uniqueEdges[i];
-                quat.vmult(v,v);
-            }*/
-
-    } // Apply offset
-
-
-    if (offset) {
-      for (let i = 0; i < n; i++) {
-        const v = verts[i];
-        v.vadd(offset, v);
-      }
-    }
-  }
-  /**
-   * Checks whether p is inside the polyhedra. Must be in local coords.
-   * The point lies outside of the convex hull of the other points if and only if the direction
-   * of all the vectors from it to those other points are on less than one half of a sphere around it.
-   * @param p A point given in local coordinates
-   */
-
-
-  pointIsInside(p) {
-    const verts = this.vertices;
-    const faces = this.faces;
-    const normals = this.faceNormals;
-    const positiveResult = null;
-    const pointInside = new Vec3();
-    this.getAveragePointLocal(pointInside);
-
-    for (let i = 0; i < this.faces.length; i++) {
-      let n = normals[i];
-      const v = verts[faces[i][0]]; // We only need one point in the face
-      // This dot product determines which side of the edge the point is
-
-      const vToP = new Vec3();
-      p.vsub(v, vToP);
-      const r1 = n.dot(vToP);
-      const vToPointInside = new Vec3();
-      pointInside.vsub(v, vToPointInside);
-      const r2 = n.dot(vToPointInside);
-
-      if (r1 < 0 && r2 > 0 || r1 > 0 && r2 < 0) {
-        return false; // Encountered some other sign. Exit.
-      }
-    } // If we got here, all dot products were of the same sign.
-
-
-    return positiveResult ? 1 : -1;
-  }
-  /**
-   * Get max and min dot product of a convex hull at position (pos,quat) projected onto an axis.
-   * Results are saved in the array maxmin.
-   * @param result result[0] and result[1] will be set to maximum and minimum, respectively.
-   */
-
-
-  static project(shape, axis, pos, quat, result) {
-    const n = shape.vertices.length;
-    project_worldVertex;
-    const localAxis = project_localAxis;
-    let max = 0;
-    let min = 0;
-    const localOrigin = project_localOrigin;
-    const vs = shape.vertices;
-    localOrigin.setZero(); // Transform the axis to local
-
-    Transform.vectorToLocalFrame(pos, quat, axis, localAxis);
-    Transform.pointToLocalFrame(pos, quat, localOrigin, localOrigin);
-    const add = localOrigin.dot(localAxis);
-    min = max = vs[0].dot(localAxis);
-
-    for (let i = 1; i < n; i++) {
-      const val = vs[i].dot(localAxis);
-
-      if (val > max) {
-        max = val;
-      }
-
-      if (val < min) {
-        min = val;
-      }
-    }
-
-    min -= add;
-    max -= add;
-
-    if (min > max) {
-      // Inconsistent - swap
-      const temp = min;
-      min = max;
-      max = temp;
-    } // Output
-
-
-    result[0] = max;
-    result[1] = min;
-  }
-
-}
-const maxminA = [];
-const maxminB = [];
-const project_worldVertex = new Vec3();
-const project_localAxis = new Vec3();
-const project_localOrigin = new Vec3();
-
-/**
- * A 3d box shape.
- * @example
- *     const size = 1
- *     const halfExtents = new CANNON.Vec3(size, size, size)
- *     const boxShape = new CANNON.Box(halfExtents)
- *     const boxBody = new CANNON.Body({ mass: 1, shape: boxShape })
- *     world.addBody(boxBody)
- */
-class Box extends Shape {
-  /**
-   * The half extents of the box.
-   */
-
-  /**
-   * Used by the contact generator to make contacts with other convex polyhedra for example.
-   */
-  constructor(halfExtents) {
-    super({
-      type: Shape.types.BOX
-    });
-    this.halfExtents = halfExtents;
-    this.convexPolyhedronRepresentation = null;
-    this.updateConvexPolyhedronRepresentation();
-    this.updateBoundingSphereRadius();
-  }
-  /**
-   * Updates the local convex polyhedron representation used for some collisions.
-   */
-
-
-  updateConvexPolyhedronRepresentation() {
-    const sx = this.halfExtents.x;
-    const sy = this.halfExtents.y;
-    const sz = this.halfExtents.z;
-    const V = Vec3;
-    const vertices = [new V(-sx, -sy, -sz), new V(sx, -sy, -sz), new V(sx, sy, -sz), new V(-sx, sy, -sz), new V(-sx, -sy, sz), new V(sx, -sy, sz), new V(sx, sy, sz), new V(-sx, sy, sz)];
-    const faces = [[3, 2, 1, 0], // -z
-    [4, 5, 6, 7], // +z
-    [5, 4, 0, 1], // -y
-    [2, 3, 7, 6], // +y
-    [0, 4, 7, 3], // -x
-    [1, 2, 6, 5] // +x
-    ];
-    const axes = [new V(0, 0, 1), new V(0, 1, 0), new V(1, 0, 0)];
-    const h = new ConvexPolyhedron({
-      vertices,
-      faces,
-      axes
-    });
-    this.convexPolyhedronRepresentation = h;
-    h.material = this.material;
-  }
-  /**
-   * Calculate the inertia of the box.
-   */
-
-
-  calculateLocalInertia(mass, target) {
-    if (target === void 0) {
-      target = new Vec3();
-    }
-
-    Box.calculateInertia(this.halfExtents, mass, target);
-    return target;
-  }
-
-  static calculateInertia(halfExtents, mass, target) {
-    const e = halfExtents;
-    target.x = 1.0 / 12.0 * mass * (2 * e.y * 2 * e.y + 2 * e.z * 2 * e.z);
-    target.y = 1.0 / 12.0 * mass * (2 * e.x * 2 * e.x + 2 * e.z * 2 * e.z);
-    target.z = 1.0 / 12.0 * mass * (2 * e.y * 2 * e.y + 2 * e.x * 2 * e.x);
-  }
-  /**
-   * Get the box 6 side normals
-   * @param sixTargetVectors An array of 6 vectors, to store the resulting side normals in.
-   * @param quat Orientation to apply to the normal vectors. If not provided, the vectors will be in respect to the local frame.
-   */
-
-
-  getSideNormals(sixTargetVectors, quat) {
-    const sides = sixTargetVectors;
-    const ex = this.halfExtents;
-    sides[0].set(ex.x, 0, 0);
-    sides[1].set(0, ex.y, 0);
-    sides[2].set(0, 0, ex.z);
-    sides[3].set(-ex.x, 0, 0);
-    sides[4].set(0, -ex.y, 0);
-    sides[5].set(0, 0, -ex.z);
-
-    if (quat !== undefined) {
-      for (let i = 0; i !== sides.length; i++) {
-        quat.vmult(sides[i], sides[i]);
-      }
-    }
-
-    return sides;
-  }
-  /**
-   * Returns the volume of the box.
-   */
-
-
-  volume() {
-    return 8.0 * this.halfExtents.x * this.halfExtents.y * this.halfExtents.z;
-  }
-  /**
-   * updateBoundingSphereRadius
-   */
-
-
-  updateBoundingSphereRadius() {
-    this.boundingSphereRadius = this.halfExtents.length();
-  }
-  /**
-   * forEachWorldCorner
-   */
-
-
-  forEachWorldCorner(pos, quat, callback) {
-    const e = this.halfExtents;
-    const corners = [[e.x, e.y, e.z], [-e.x, e.y, e.z], [-e.x, -e.y, e.z], [-e.x, -e.y, -e.z], [e.x, -e.y, -e.z], [e.x, e.y, -e.z], [-e.x, e.y, -e.z], [e.x, -e.y, e.z]];
-
-    for (let i = 0; i < corners.length; i++) {
-      worldCornerTempPos.set(corners[i][0], corners[i][1], corners[i][2]);
-      quat.vmult(worldCornerTempPos, worldCornerTempPos);
-      pos.vadd(worldCornerTempPos, worldCornerTempPos);
-      callback(worldCornerTempPos.x, worldCornerTempPos.y, worldCornerTempPos.z);
-    }
-  }
-  /**
-   * calculateWorldAABB
-   */
-
-
-  calculateWorldAABB(pos, quat, min, max) {
-    const e = this.halfExtents;
-    worldCornersTemp[0].set(e.x, e.y, e.z);
-    worldCornersTemp[1].set(-e.x, e.y, e.z);
-    worldCornersTemp[2].set(-e.x, -e.y, e.z);
-    worldCornersTemp[3].set(-e.x, -e.y, -e.z);
-    worldCornersTemp[4].set(e.x, -e.y, -e.z);
-    worldCornersTemp[5].set(e.x, e.y, -e.z);
-    worldCornersTemp[6].set(-e.x, e.y, -e.z);
-    worldCornersTemp[7].set(e.x, -e.y, e.z);
-    const wc = worldCornersTemp[0];
-    quat.vmult(wc, wc);
-    pos.vadd(wc, wc);
-    max.copy(wc);
-    min.copy(wc);
-
-    for (let i = 1; i < 8; i++) {
-      const wc = worldCornersTemp[i];
-      quat.vmult(wc, wc);
-      pos.vadd(wc, wc);
-      const x = wc.x;
-      const y = wc.y;
-      const z = wc.z;
-
-      if (x > max.x) {
-        max.x = x;
-      }
-
-      if (y > max.y) {
-        max.y = y;
-      }
-
-      if (z > max.z) {
-        max.z = z;
-      }
-
-      if (x < min.x) {
-        min.x = x;
-      }
-
-      if (y < min.y) {
-        min.y = y;
-      }
-
-      if (z < min.z) {
-        min.z = z;
-      }
-    } // Get each axis max
-    // min.set(Infinity,Infinity,Infinity);
-    // max.set(-Infinity,-Infinity,-Infinity);
-    // this.forEachWorldCorner(pos,quat,function(x,y,z){
-    //     if(x > max.x){
-    //         max.x = x;
-    //     }
-    //     if(y > max.y){
-    //         max.y = y;
-    //     }
-    //     if(z > max.z){
-    //         max.z = z;
-    //     }
-    //     if(x < min.x){
-    //         min.x = x;
-    //     }
-    //     if(y < min.y){
-    //         min.y = y;
-    //     }
-    //     if(z < min.z){
-    //         min.z = z;
-    //     }
-    // });
-
-  }
-
-}
-const worldCornerTempPos = new Vec3();
-const worldCornersTemp = [new Vec3(), new Vec3(), new Vec3(), new Vec3(), new Vec3(), new Vec3(), new Vec3(), new Vec3()];
-
-/**
  * BODY_TYPES
  */
 const BODY_TYPES = {
@@ -3666,7 +2349,7 @@ class Body extends EventTarget {
     const shapeOrientations = this.shapeOrientations;
     const N = shapes.length;
     const offset = tmpVec;
-    const orientation = tmpQuat;
+    const orientation = tmpQuat$1;
     const bodyQuat = this.quaternion;
     const aabb = this.aabb;
     const shapeAABB = updateAABB_shapeAABB;
@@ -3851,14 +2534,53 @@ class Body extends EventTarget {
 
 
   updateMassProperties() {
-    const halfExtents = Body_updateMassProperties_halfExtents;
-    this.invMass = this.mass > 0 ? 1.0 / this.mass : 0;
     const I = this.inertia;
-    const fixed = this.fixedRotation; // Approximate with AABB box
+    const fixed = this.fixedRotation;
 
-    this.updateAABB();
-    halfExtents.set((this.aabb.upperBound.x - this.aabb.lowerBound.x) / 2, (this.aabb.upperBound.y - this.aabb.lowerBound.y) / 2, (this.aabb.upperBound.z - this.aabb.lowerBound.z) / 2);
-    Box.calculateInertia(halfExtents, this.mass, I);
+    if (this.mass <= 0) {
+      this.invMass = 0;
+      I.set(0, 0, 0);
+      this.invInertia.set(0, 0, 0);
+      this.updateInertiaWorld(true);
+      return;
+    }
+
+    this.invMass = 1.0 / this.mass; // Sum the inertia of each shape, resolved in body space.
+    // Previously this used the body AABB, which gave every cylinder with the
+    // same AABB (and even cones) the same inertia and ignored shape orientation.
+
+    I.set(0, 0, 0);
+    const shapes = this.shapes;
+    const shapeOffsets = this.shapeOffsets;
+    const shapeOrientations = this.shapeOrientations;
+    const N = shapes.length;
+    const shapeInertia = Body_updateMassProperties_shapeInertia;
+    const rotation = Body_updateMassProperties_rotation;
+    const rotationTransposed = Body_updateMassProperties_rotationTransposed;
+    const rotatedInertia = Body_updateMassProperties_rotatedInertia;
+
+    for (let i = 0; i !== N; i++) {
+      const shape = shapes[i];
+      shape.calculateLocalInertia(this.mass, shapeInertia);
+      const orientation = shapeOrientations[i]; // Rotate the shape's local inertia tensor into body space: I' = R I R^T
+
+      rotation.setRotationFromQuaternion(orientation);
+      rotation.transpose(rotationTransposed); // R * diag(I)
+
+      rotation.scale(shapeInertia, rotatedInertia); // (R * diag(I)) * R^T
+
+      rotatedInertia.mmult(rotationTransposed, rotatedInertia); // Shape offsets are already given in body space.
+
+      const r = shapeOffsets[i];
+      const r2 = r.lengthSquared(); // Parallel axis theorem: I += I' + m*(|r|^2 * Identity - r r^T)
+
+      const m = this.mass;
+      const e = rotatedInertia.elements;
+      I.x += e[0] + m * (r2 - r.x * r.x);
+      I.y += e[4] + m * (r2 - r.y * r.y);
+      I.z += e[8] + m * (r2 - r.z * r.z);
+    }
+
     this.invInertia.set(I.x > 0 && !fixed ? 1.0 / I.x : 0, I.y > 0 && !fixed ? 1.0 / I.y : 0, I.z > 0 && !fixed ? 1.0 / I.z : 0);
     this.updateInertiaWorld(true);
   }
@@ -3954,7 +2676,7 @@ Body.sleepEvent = {
   type: 'sleep'
 };
 const tmpVec = new Vec3();
-const tmpQuat = new Quaternion();
+const tmpQuat$1 = new Quaternion();
 const updateAABB_shapeAABB = new AABB();
 const uiw_m1 = new Mat3();
 const uiw_m2 = new Mat3();
@@ -3966,7 +2688,10 @@ const Body_applyImpulse_velo = new Vec3();
 const Body_applyImpulse_rotVelo = new Vec3();
 const Body_applyLocalImpulse_worldImpulse = new Vec3();
 const Body_applyLocalImpulse_relativePoint = new Vec3();
-const Body_updateMassProperties_halfExtents = new Vec3();
+const Body_updateMassProperties_shapeInertia = new Vec3();
+const Body_updateMassProperties_rotation = new Mat3();
+const Body_updateMassProperties_rotationTransposed = new Mat3();
+const Body_updateMassProperties_rotatedInertia = new Mat3();
 
 /**
  * Base class for broadphase implementations
@@ -4145,6 +2870,134 @@ const Broadphase_makePairsUnique_temp = {
 const Broadphase_makePairsUnique_p1 = [];
 const Broadphase_makePairsUnique_p2 = [];
 new Vec3();
+
+/**
+ * The available shape types.
+ */
+const SHAPE_TYPES = {
+  /** SPHERE */
+  SPHERE: 1,
+
+  /** PLANE */
+  PLANE: 2,
+
+  /** BOX */
+  BOX: 4,
+
+  /** COMPOUND */
+  COMPOUND: 8,
+
+  /** CONVEXPOLYHEDRON */
+  CONVEXPOLYHEDRON: 16,
+
+  /** HEIGHTFIELD */
+  HEIGHTFIELD: 32,
+
+  /** PARTICLE */
+  PARTICLE: 64,
+
+  /** CYLINDER */
+  CYLINDER: 128,
+
+  /** TRIMESH */
+  TRIMESH: 256
+};
+/**
+ * ShapeType
+ */
+
+/**
+ * Base class for shapes
+ */
+class Shape {
+  /**
+   * Identifier of the Shape.
+   */
+
+  /**
+   * The type of this shape. Must be set to an int > 0 by subclasses.
+   */
+
+  /**
+   * The local bounding sphere radius of this shape.
+   */
+
+  /**
+   * Whether to produce contact forces when in contact with other bodies. Note that contacts will be generated, but they will be disabled.
+   * @default true
+   */
+
+  /**
+   * @default 1
+   */
+
+  /**
+   * @default -1
+   */
+
+  /**
+   * Optional material of the shape that regulates contact properties.
+   */
+
+  /**
+   * The body to which the shape is added to.
+   */
+
+  /**
+   * All the Shape types.
+   */
+  constructor(options) {
+    if (options === void 0) {
+      options = {};
+    }
+
+    this.id = Shape.idCounter++;
+    this.type = options.type || 0;
+    this.boundingSphereRadius = 0;
+    this.collisionResponse = options.collisionResponse ? options.collisionResponse : true;
+    this.collisionFilterGroup = options.collisionFilterGroup !== undefined ? options.collisionFilterGroup : 1;
+    this.collisionFilterMask = options.collisionFilterMask !== undefined ? options.collisionFilterMask : -1;
+    this.material = options.material ? options.material : null;
+    this.body = null;
+  }
+  /**
+   * Computes the bounding sphere radius.
+   * The result is stored in the property `.boundingSphereRadius`
+   */
+
+
+  updateBoundingSphereRadius() {
+    throw `computeBoundingSphereRadius() not implemented for shape type ${this.type}`;
+  }
+  /**
+   * Get the volume of this shape
+   */
+
+
+  volume() {
+    throw `volume() not implemented for shape type ${this.type}`;
+  }
+  /**
+   * Calculates the inertia in the local frame for this shape.
+   * @see http://en.wikipedia.org/wiki/List_of_moments_of_inertia
+   */
+
+
+  calculateLocalInertia(mass, target) {
+    throw `calculateLocalInertia() not implemented for shape type ${this.type}`;
+  }
+  /**
+   * @todo use abstract for these kind of methods
+   */
+
+
+  calculateWorldAABB(pos, quat, min, max) {
+    throw `calculateWorldAABB() not implemented for shape type ${this.type}`;
+  }
+
+}
+Shape.idCounter = 0;
+Shape.types = SHAPE_TYPES;
 
 /**
  * Axis aligned uniform grid broadphase.
@@ -4499,6 +3352,123 @@ class NaiveBroadphase extends Broadphase {
   }
 
 }
+
+/**
+ * Transformation utilities.
+ */
+class Transform {
+  /**
+   * position
+   */
+
+  /**
+   * quaternion
+   */
+  constructor(options) {
+    if (options === void 0) {
+      options = {};
+    }
+
+    this.position = new Vec3();
+    this.quaternion = new Quaternion();
+
+    if (options.position) {
+      this.position.copy(options.position);
+    }
+
+    if (options.quaternion) {
+      this.quaternion.copy(options.quaternion);
+    }
+  }
+  /**
+   * Get a global point in local transform coordinates.
+   */
+
+
+  pointToLocal(worldPoint, result) {
+    return Transform.pointToLocalFrame(this.position, this.quaternion, worldPoint, result);
+  }
+  /**
+   * Get a local point in global transform coordinates.
+   */
+
+
+  pointToWorld(localPoint, result) {
+    return Transform.pointToWorldFrame(this.position, this.quaternion, localPoint, result);
+  }
+  /**
+   * vectorToWorldFrame
+   */
+
+
+  vectorToWorldFrame(localVector, result) {
+    if (result === void 0) {
+      result = new Vec3();
+    }
+
+    this.quaternion.vmult(localVector, result);
+    return result;
+  }
+  /**
+   * pointToLocalFrame
+   */
+
+
+  static pointToLocalFrame(position, quaternion, worldPoint, result) {
+    if (result === void 0) {
+      result = new Vec3();
+    }
+
+    worldPoint.vsub(position, result);
+    quaternion.conjugate(tmpQuat);
+    tmpQuat.vmult(result, result);
+    return result;
+  }
+  /**
+   * pointToWorldFrame
+   */
+
+
+  static pointToWorldFrame(position, quaternion, localPoint, result) {
+    if (result === void 0) {
+      result = new Vec3();
+    }
+
+    quaternion.vmult(localPoint, result);
+    result.vadd(position, result);
+    return result;
+  }
+  /**
+   * vectorToWorldFrame
+   */
+
+
+  static vectorToWorldFrame(quaternion, localVector, result) {
+    if (result === void 0) {
+      result = new Vec3();
+    }
+
+    quaternion.vmult(localVector, result);
+    return result;
+  }
+  /**
+   * vectorToLocalFrame
+   */
+
+
+  static vectorToLocalFrame(position, quaternion, worldVector, result) {
+    if (result === void 0) {
+      result = new Vec3();
+    }
+
+    quaternion.w *= -1;
+    quaternion.vmult(worldVector, result);
+    quaternion.w *= -1;
+    return result;
+  }
+
+}
+const tmpQuat = new Quaternion();
 
 /**
  * Storage for Ray casting data
@@ -7850,6 +6820,1077 @@ class Sphere extends Shape {
 }
 
 /**
+ * A set of polygons describing a convex shape.
+ *
+ * The shape MUST be convex for the code to work properly. No polygons may be coplanar (contained
+ * in the same 3D plane), instead these should be merged into one polygon.
+ *
+ * @author qiao / https://github.com/qiao (original author, see https://github.com/qiao/three.js/commit/85026f0c769e4000148a67d45a9e9b9c5108836f)
+ * @see https://www.altdevblogaday.com/2011/05/13/contact-generation-between-3d-convex-meshes/
+ *
+ * @todo Move the clipping functions to ContactGenerator?
+ * @todo Automatically merge coplanar polygons in constructor.
+ * @example
+ *     const convexShape = new CANNON.ConvexPolyhedron({ vertices, faces })
+ *     const convexBody = new CANNON.Body({ mass: 1, shape: convexShape })
+ *     world.addBody(convexBody)
+ */
+class ConvexPolyhedron extends Shape {
+  /** vertices */
+
+  /**
+   * Array of integer arrays, indicating which vertices each face consists of
+   */
+
+  /** faceNormals */
+
+  /** worldVertices */
+
+  /** worldVerticesNeedsUpdate */
+
+  /** worldFaceNormals */
+
+  /** worldFaceNormalsNeedsUpdate */
+
+  /**
+   * If given, these locally defined, normalized axes are the only ones being checked when doing separating axis check.
+   */
+
+  /** uniqueEdges */
+
+  /**
+   * @param vertices An array of Vec3's
+   * @param faces Array of integer arrays, describing which vertices that is included in each face.
+   */
+  constructor(props) {
+    if (props === void 0) {
+      props = {};
+    }
+
+    const {
+      vertices = [],
+      faces = [],
+      normals = [],
+      axes,
+      boundingSphereRadius
+    } = props;
+    super({
+      type: Shape.types.CONVEXPOLYHEDRON
+    });
+    this.vertices = vertices;
+    this.faces = faces;
+    this.faceNormals = normals;
+
+    if (this.faceNormals.length === 0) {
+      this.computeNormals();
+    }
+
+    if (!boundingSphereRadius) {
+      this.updateBoundingSphereRadius();
+    } else {
+      this.boundingSphereRadius = boundingSphereRadius;
+    }
+
+    this.worldVertices = []; // World transformed version of .vertices
+
+    this.worldVerticesNeedsUpdate = true;
+    this.worldFaceNormals = []; // World transformed version of .faceNormals
+
+    this.worldFaceNormalsNeedsUpdate = true;
+    this.uniqueAxes = axes ? axes.slice() : null;
+    this.uniqueEdges = [];
+    this.computeEdges();
+  }
+  /**
+   * Computes uniqueEdges
+   */
+
+
+  computeEdges() {
+    const faces = this.faces;
+    const vertices = this.vertices;
+    const edges = this.uniqueEdges;
+    edges.length = 0;
+    const edge = new Vec3();
+
+    for (let i = 0; i !== faces.length; i++) {
+      const face = faces[i];
+      const numVertices = face.length;
+
+      for (let j = 0; j !== numVertices; j++) {
+        const k = (j + 1) % numVertices;
+        vertices[face[j]].vsub(vertices[face[k]], edge);
+        edge.normalize();
+        let found = false;
+
+        for (let p = 0; p !== edges.length; p++) {
+          if (edges[p].almostEquals(edge) || edges[p].almostEquals(edge)) {
+            found = true;
+            break;
+          }
+        }
+
+        if (!found) {
+          edges.push(edge.clone());
+        }
+      }
+    }
+  }
+  /**
+   * Compute the normals of the faces.
+   * Will reuse existing Vec3 objects in the `faceNormals` array if they exist.
+   */
+
+
+  computeNormals() {
+    this.faceNormals.length = this.faces.length; // Generate normals
+
+    for (let i = 0; i < this.faces.length; i++) {
+      // Check so all vertices exists for this face
+      for (let j = 0; j < this.faces[i].length; j++) {
+        if (!this.vertices[this.faces[i][j]]) {
+          throw new Error(`Vertex ${this.faces[i][j]} not found!`);
+        }
+      }
+
+      const n = this.faceNormals[i] || new Vec3();
+      this.getFaceNormal(i, n);
+      n.negate(n);
+      this.faceNormals[i] = n;
+      const vertex = this.vertices[this.faces[i][0]];
+
+      if (n.dot(vertex) < 0) {
+        console.error(`.faceNormals[${i}] = Vec3(${n.toString()}) looks like it points into the shape? The vertices follow. Make sure they are ordered CCW around the normal, using the right hand rule.`);
+
+        for (let j = 0; j < this.faces[i].length; j++) {
+          console.warn(`.vertices[${this.faces[i][j]}] = Vec3(${this.vertices[this.faces[i][j]].toString()})`);
+        }
+      }
+    }
+  }
+  /**
+   * Compute the normal of a face from its vertices
+   */
+
+
+  getFaceNormal(i, target) {
+    const f = this.faces[i];
+    const va = this.vertices[f[0]];
+    const vb = this.vertices[f[1]];
+    const vc = this.vertices[f[2]];
+    ConvexPolyhedron.computeNormal(va, vb, vc, target);
+  }
+  /**
+   * Get face normal given 3 vertices
+   */
+
+
+  static computeNormal(va, vb, vc, target) {
+    const cb = new Vec3();
+    const ab = new Vec3();
+    vb.vsub(va, ab);
+    vc.vsub(vb, cb);
+    cb.cross(ab, target);
+
+    if (!target.isZero()) {
+      target.normalize();
+    }
+  }
+  /**
+   * @param minDist Clamp distance
+   * @param result The an array of contact point objects, see clipFaceAgainstHull
+   */
+
+
+  clipAgainstHull(posA, quatA, hullB, posB, quatB, separatingNormal, minDist, maxDist, result) {
+    const WorldNormal = new Vec3();
+    let closestFaceB = -1;
+    let dmax = -Number.MAX_VALUE;
+
+    for (let face = 0; face < hullB.faces.length; face++) {
+      WorldNormal.copy(hullB.faceNormals[face]);
+      quatB.vmult(WorldNormal, WorldNormal);
+      const d = WorldNormal.dot(separatingNormal);
+
+      if (d > dmax) {
+        dmax = d;
+        closestFaceB = face;
+      }
+    }
+
+    const worldVertsB1 = [];
+
+    for (let i = 0; i < hullB.faces[closestFaceB].length; i++) {
+      const b = hullB.vertices[hullB.faces[closestFaceB][i]];
+      const worldb = new Vec3();
+      worldb.copy(b);
+      quatB.vmult(worldb, worldb);
+      posB.vadd(worldb, worldb);
+      worldVertsB1.push(worldb);
+    }
+
+    if (closestFaceB >= 0) {
+      this.clipFaceAgainstHull(separatingNormal, posA, quatA, worldVertsB1, minDist, maxDist, result);
+    }
+  }
+  /**
+   * Find the separating axis between this hull and another
+   * @param target The target vector to save the axis in
+   * @return Returns false if a separation is found, else true
+   */
+
+
+  findSeparatingAxis(hullB, posA, quatA, posB, quatB, target, faceListA, faceListB) {
+    const faceANormalWS3 = new Vec3();
+    const Worldnormal1 = new Vec3();
+    const deltaC = new Vec3();
+    const worldEdge0 = new Vec3();
+    const worldEdge1 = new Vec3();
+    const Cross = new Vec3();
+    let dmin = Number.MAX_VALUE;
+    const hullA = this;
+
+    if (!hullA.uniqueAxes) {
+      const numFacesA = faceListA ? faceListA.length : hullA.faces.length; // Test face normals from hullA
+
+      for (let i = 0; i < numFacesA; i++) {
+        const fi = faceListA ? faceListA[i] : i; // Get world face normal
+
+        faceANormalWS3.copy(hullA.faceNormals[fi]);
+        quatA.vmult(faceANormalWS3, faceANormalWS3);
+        const d = hullA.testSepAxis(faceANormalWS3, hullB, posA, quatA, posB, quatB);
+
+        if (d === false) {
+          return false;
+        }
+
+        if (d < dmin) {
+          dmin = d;
+          target.copy(faceANormalWS3);
+        }
+      }
+    } else {
+      // Test unique axes
+      for (let i = 0; i !== hullA.uniqueAxes.length; i++) {
+        // Get world axis
+        quatA.vmult(hullA.uniqueAxes[i], faceANormalWS3);
+        const d = hullA.testSepAxis(faceANormalWS3, hullB, posA, quatA, posB, quatB);
+
+        if (d === false) {
+          return false;
+        }
+
+        if (d < dmin) {
+          dmin = d;
+          target.copy(faceANormalWS3);
+        }
+      }
+    }
+
+    if (!hullB.uniqueAxes) {
+      // Test face normals from hullB
+      const numFacesB = faceListB ? faceListB.length : hullB.faces.length;
+
+      for (let i = 0; i < numFacesB; i++) {
+        const fi = faceListB ? faceListB[i] : i;
+        Worldnormal1.copy(hullB.faceNormals[fi]);
+        quatB.vmult(Worldnormal1, Worldnormal1);
+        const d = hullA.testSepAxis(Worldnormal1, hullB, posA, quatA, posB, quatB);
+
+        if (d === false) {
+          return false;
+        }
+
+        if (d < dmin) {
+          dmin = d;
+          target.copy(Worldnormal1);
+        }
+      }
+    } else {
+      // Test unique axes in B
+      for (let i = 0; i !== hullB.uniqueAxes.length; i++) {
+        quatB.vmult(hullB.uniqueAxes[i], Worldnormal1);
+        const d = hullA.testSepAxis(Worldnormal1, hullB, posA, quatA, posB, quatB);
+
+        if (d === false) {
+          return false;
+        }
+
+        if (d < dmin) {
+          dmin = d;
+          target.copy(Worldnormal1);
+        }
+      }
+    } // Test edges
+
+
+    for (let e0 = 0; e0 !== hullA.uniqueEdges.length; e0++) {
+      // Get world edge
+      quatA.vmult(hullA.uniqueEdges[e0], worldEdge0);
+
+      for (let e1 = 0; e1 !== hullB.uniqueEdges.length; e1++) {
+        // Get world edge 2
+        quatB.vmult(hullB.uniqueEdges[e1], worldEdge1);
+        worldEdge0.cross(worldEdge1, Cross);
+
+        if (!Cross.almostZero()) {
+          Cross.normalize();
+          const dist = hullA.testSepAxis(Cross, hullB, posA, quatA, posB, quatB);
+
+          if (dist === false) {
+            return false;
+          }
+
+          if (dist < dmin) {
+            dmin = dist;
+            target.copy(Cross);
+          }
+        }
+      }
+    }
+
+    posB.vsub(posA, deltaC);
+
+    if (deltaC.dot(target) > 0.0) {
+      target.negate(target);
+    }
+
+    return true;
+  }
+  /**
+   * Test separating axis against two hulls. Both hulls are projected onto the axis and the overlap size is returned if there is one.
+   * @return The overlap depth, or FALSE if no penetration.
+   */
+
+
+  testSepAxis(axis, hullB, posA, quatA, posB, quatB) {
+    const hullA = this;
+    ConvexPolyhedron.project(hullA, axis, posA, quatA, maxminA);
+    ConvexPolyhedron.project(hullB, axis, posB, quatB, maxminB);
+    const maxA = maxminA[0];
+    const minA = maxminA[1];
+    const maxB = maxminB[0];
+    const minB = maxminB[1];
+
+    if (maxA < minB || maxB < minA) {
+      return false; // Separated
+    }
+
+    const d0 = maxA - minB;
+    const d1 = maxB - minA;
+    const depth = d0 < d1 ? d0 : d1;
+    return depth;
+  }
+  /**
+   * calculateLocalInertia
+   */
+
+
+  calculateLocalInertia(mass, target) {
+    const aabbmax = new Vec3();
+    const aabbmin = new Vec3();
+    this.computeLocalAABB(aabbmin, aabbmax);
+    const x = aabbmax.x - aabbmin.x;
+    const y = aabbmax.y - aabbmin.y;
+    const z = aabbmax.z - aabbmin.z;
+    target.x = 1.0 / 12.0 * mass * (2 * y * 2 * y + 2 * z * 2 * z);
+    target.y = 1.0 / 12.0 * mass * (2 * x * 2 * x + 2 * z * 2 * z);
+    target.z = 1.0 / 12.0 * mass * (2 * y * 2 * y + 2 * x * 2 * x);
+  }
+  /**
+   * @param face_i Index of the face
+   */
+
+
+  getPlaneConstantOfFace(face_i) {
+    const f = this.faces[face_i];
+    const n = this.faceNormals[face_i];
+    const v = this.vertices[f[0]];
+    const c = -n.dot(v);
+    return c;
+  }
+  /**
+   * Clip a face against a hull.
+   * @param worldVertsB1 An array of Vec3 with vertices in the world frame.
+   * @param minDist Distance clamping
+   * @param Array result Array to store resulting contact points in. Will be objects with properties: point, depth, normal. These are represented in world coordinates.
+   */
+
+
+  clipFaceAgainstHull(separatingNormal, posA, quatA, worldVertsB1, minDist, maxDist, result) {
+    const faceANormalWS = new Vec3();
+    const edge0 = new Vec3();
+    const WorldEdge0 = new Vec3();
+    const worldPlaneAnormal1 = new Vec3();
+    const planeNormalWS1 = new Vec3();
+    const worldA1 = new Vec3();
+    const localPlaneNormal = new Vec3();
+    const planeNormalWS = new Vec3();
+    const hullA = this;
+    const worldVertsB2 = [];
+    const pVtxIn = worldVertsB1;
+    const pVtxOut = worldVertsB2;
+    let closestFaceA = -1;
+    let dmin = Number.MAX_VALUE; // Find the face with normal closest to the separating axis
+
+    for (let face = 0; face < hullA.faces.length; face++) {
+      faceANormalWS.copy(hullA.faceNormals[face]);
+      quatA.vmult(faceANormalWS, faceANormalWS);
+      const d = faceANormalWS.dot(separatingNormal);
+
+      if (d < dmin) {
+        dmin = d;
+        closestFaceA = face;
+      }
+    }
+
+    if (closestFaceA < 0) {
+      return;
+    } // Get the face and construct connected faces
+
+
+    const polyA = hullA.faces[closestFaceA];
+    polyA.connectedFaces = [];
+
+    for (let i = 0; i < hullA.faces.length; i++) {
+      for (let j = 0; j < hullA.faces[i].length; j++) {
+        if (
+        /* Sharing a vertex*/
+        polyA.indexOf(hullA.faces[i][j]) !== -1 &&
+        /* Not the one we are looking for connections from */
+        i !== closestFaceA &&
+        /* Not already added */
+        polyA.connectedFaces.indexOf(i) === -1) {
+          polyA.connectedFaces.push(i);
+        }
+      }
+    } // Clip the polygon to the back of the planes of all faces of hull A,
+    // that are adjacent to the witness face
+
+
+    const numVerticesA = polyA.length;
+
+    for (let i = 0; i < numVerticesA; i++) {
+      const a = hullA.vertices[polyA[i]];
+      const b = hullA.vertices[polyA[(i + 1) % numVerticesA]];
+      a.vsub(b, edge0);
+      WorldEdge0.copy(edge0);
+      quatA.vmult(WorldEdge0, WorldEdge0);
+      posA.vadd(WorldEdge0, WorldEdge0);
+      worldPlaneAnormal1.copy(this.faceNormals[closestFaceA]);
+      quatA.vmult(worldPlaneAnormal1, worldPlaneAnormal1);
+      posA.vadd(worldPlaneAnormal1, worldPlaneAnormal1);
+      WorldEdge0.cross(worldPlaneAnormal1, planeNormalWS1);
+      planeNormalWS1.negate(planeNormalWS1);
+      worldA1.copy(a);
+      quatA.vmult(worldA1, worldA1);
+      posA.vadd(worldA1, worldA1);
+      const otherFace = polyA.connectedFaces[i];
+      localPlaneNormal.copy(this.faceNormals[otherFace]);
+      const localPlaneEq = this.getPlaneConstantOfFace(otherFace);
+      planeNormalWS.copy(localPlaneNormal);
+      quatA.vmult(planeNormalWS, planeNormalWS);
+      const planeEqWS = localPlaneEq - planeNormalWS.dot(posA); // Clip face against our constructed plane
+
+      this.clipFaceAgainstPlane(pVtxIn, pVtxOut, planeNormalWS, planeEqWS); // Throw away all clipped points, but save the remaining until next clip
+
+      while (pVtxIn.length) {
+        pVtxIn.shift();
+      }
+
+      while (pVtxOut.length) {
+        pVtxIn.push(pVtxOut.shift());
+      }
+    } // only keep contact points that are behind the witness face
+
+
+    localPlaneNormal.copy(this.faceNormals[closestFaceA]);
+    const localPlaneEq = this.getPlaneConstantOfFace(closestFaceA);
+    planeNormalWS.copy(localPlaneNormal);
+    quatA.vmult(planeNormalWS, planeNormalWS);
+    const planeEqWS = localPlaneEq - planeNormalWS.dot(posA);
+
+    for (let i = 0; i < pVtxIn.length; i++) {
+      let depth = planeNormalWS.dot(pVtxIn[i]) + planeEqWS; // ???
+
+      if (depth <= minDist) {
+        console.log(`clamped: depth=${depth} to minDist=${minDist}`);
+        depth = minDist;
+      }
+
+      if (depth <= maxDist) {
+        const point = pVtxIn[i];
+
+        if (depth <= 1e-6) {
+          const p = {
+            point,
+            normal: planeNormalWS,
+            depth
+          };
+          result.push(p);
+        }
+      }
+    }
+  }
+  /**
+   * Clip a face in a hull against the back of a plane.
+   * @param planeConstant The constant in the mathematical plane equation
+   */
+
+
+  clipFaceAgainstPlane(inVertices, outVertices, planeNormal, planeConstant) {
+    let n_dot_first;
+    let n_dot_last;
+    const numVerts = inVertices.length;
+
+    if (numVerts < 2) {
+      return outVertices;
+    }
+
+    let firstVertex = inVertices[inVertices.length - 1];
+    let lastVertex = inVertices[0];
+    n_dot_first = planeNormal.dot(firstVertex) + planeConstant;
+
+    for (let vi = 0; vi < numVerts; vi++) {
+      lastVertex = inVertices[vi];
+      n_dot_last = planeNormal.dot(lastVertex) + planeConstant;
+
+      if (n_dot_first < 0) {
+        if (n_dot_last < 0) {
+          // Start < 0, end < 0, so output lastVertex
+          const newv = new Vec3();
+          newv.copy(lastVertex);
+          outVertices.push(newv);
+        } else {
+          // Start < 0, end >= 0, so output intersection
+          const newv = new Vec3();
+          firstVertex.lerp(lastVertex, n_dot_first / (n_dot_first - n_dot_last), newv);
+          outVertices.push(newv);
+        }
+      } else {
+        if (n_dot_last < 0) {
+          // Start >= 0, end < 0 so output intersection and end
+          const newv = new Vec3();
+          firstVertex.lerp(lastVertex, n_dot_first / (n_dot_first - n_dot_last), newv);
+          outVertices.push(newv);
+          outVertices.push(lastVertex);
+        }
+      }
+
+      firstVertex = lastVertex;
+      n_dot_first = n_dot_last;
+    }
+
+    return outVertices;
+  }
+  /**
+   * Updates `.worldVertices` and sets `.worldVerticesNeedsUpdate` to false.
+   */
+
+
+  computeWorldVertices(position, quat) {
+    while (this.worldVertices.length < this.vertices.length) {
+      this.worldVertices.push(new Vec3());
+    }
+
+    const verts = this.vertices;
+    const worldVerts = this.worldVertices;
+
+    for (let i = 0; i !== this.vertices.length; i++) {
+      quat.vmult(verts[i], worldVerts[i]);
+      position.vadd(worldVerts[i], worldVerts[i]);
+    }
+
+    this.worldVerticesNeedsUpdate = false;
+  }
+
+  computeLocalAABB(aabbmin, aabbmax) {
+    const vertices = this.vertices;
+    aabbmin.set(Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE);
+    aabbmax.set(-Number.MAX_VALUE, -Number.MAX_VALUE, -Number.MAX_VALUE);
+
+    for (let i = 0; i < this.vertices.length; i++) {
+      const v = vertices[i];
+
+      if (v.x < aabbmin.x) {
+        aabbmin.x = v.x;
+      } else if (v.x > aabbmax.x) {
+        aabbmax.x = v.x;
+      }
+
+      if (v.y < aabbmin.y) {
+        aabbmin.y = v.y;
+      } else if (v.y > aabbmax.y) {
+        aabbmax.y = v.y;
+      }
+
+      if (v.z < aabbmin.z) {
+        aabbmin.z = v.z;
+      } else if (v.z > aabbmax.z) {
+        aabbmax.z = v.z;
+      }
+    }
+  }
+  /**
+   * Updates `worldVertices` and sets `worldVerticesNeedsUpdate` to false.
+   */
+
+
+  computeWorldFaceNormals(quat) {
+    const N = this.faceNormals.length;
+
+    while (this.worldFaceNormals.length < N) {
+      this.worldFaceNormals.push(new Vec3());
+    }
+
+    const normals = this.faceNormals;
+    const worldNormals = this.worldFaceNormals;
+
+    for (let i = 0; i !== N; i++) {
+      quat.vmult(normals[i], worldNormals[i]);
+    }
+
+    this.worldFaceNormalsNeedsUpdate = false;
+  }
+  /**
+   * updateBoundingSphereRadius
+   */
+
+
+  updateBoundingSphereRadius() {
+    // Assume points are distributed with local (0,0,0) as center
+    let max2 = 0;
+    const verts = this.vertices;
+
+    for (let i = 0; i !== verts.length; i++) {
+      const norm2 = verts[i].lengthSquared();
+
+      if (norm2 > max2) {
+        max2 = norm2;
+      }
+    }
+
+    this.boundingSphereRadius = Math.sqrt(max2);
+  }
+  /**
+   * calculateWorldAABB
+   */
+
+
+  calculateWorldAABB(pos, quat, min, max) {
+    const verts = this.vertices;
+    let minx;
+    let miny;
+    let minz;
+    let maxx;
+    let maxy;
+    let maxz;
+    let tempWorldVertex = new Vec3();
+
+    for (let i = 0; i < verts.length; i++) {
+      tempWorldVertex.copy(verts[i]);
+      quat.vmult(tempWorldVertex, tempWorldVertex);
+      pos.vadd(tempWorldVertex, tempWorldVertex);
+      const v = tempWorldVertex;
+
+      if (minx === undefined || v.x < minx) {
+        minx = v.x;
+      }
+
+      if (maxx === undefined || v.x > maxx) {
+        maxx = v.x;
+      }
+
+      if (miny === undefined || v.y < miny) {
+        miny = v.y;
+      }
+
+      if (maxy === undefined || v.y > maxy) {
+        maxy = v.y;
+      }
+
+      if (minz === undefined || v.z < minz) {
+        minz = v.z;
+      }
+
+      if (maxz === undefined || v.z > maxz) {
+        maxz = v.z;
+      }
+    }
+
+    min.set(minx, miny, minz);
+    max.set(maxx, maxy, maxz);
+  }
+  /**
+   * Get approximate convex volume
+   */
+
+
+  volume() {
+    return 4.0 * Math.PI * this.boundingSphereRadius / 3.0;
+  }
+  /**
+   * Get an average of all the vertices positions
+   */
+
+
+  getAveragePointLocal(target) {
+    if (target === void 0) {
+      target = new Vec3();
+    }
+
+    const verts = this.vertices;
+
+    for (let i = 0; i < verts.length; i++) {
+      target.vadd(verts[i], target);
+    }
+
+    target.scale(1 / verts.length, target);
+    return target;
+  }
+  /**
+   * Transform all local points. Will change the .vertices
+   */
+
+
+  transformAllPoints(offset, quat) {
+    const n = this.vertices.length;
+    const verts = this.vertices; // Apply rotation
+
+    if (quat) {
+      // Rotate vertices
+      for (let i = 0; i < n; i++) {
+        const v = verts[i];
+        quat.vmult(v, v);
+      } // Rotate face normals
+
+
+      for (let i = 0; i < this.faceNormals.length; i++) {
+        const v = this.faceNormals[i];
+        quat.vmult(v, v);
+      }
+      /*
+            // Rotate edges
+            for(let i=0; i<this.uniqueEdges.length; i++){
+                const v = this.uniqueEdges[i];
+                quat.vmult(v,v);
+            }*/
+
+    } // Apply offset
+
+
+    if (offset) {
+      for (let i = 0; i < n; i++) {
+        const v = verts[i];
+        v.vadd(offset, v);
+      }
+    }
+  }
+  /**
+   * Checks whether p is inside the polyhedra. Must be in local coords.
+   * The point lies outside of the convex hull of the other points if and only if the direction
+   * of all the vectors from it to those other points are on less than one half of a sphere around it.
+   * @param p A point given in local coordinates
+   */
+
+
+  pointIsInside(p) {
+    const verts = this.vertices;
+    const faces = this.faces;
+    const normals = this.faceNormals;
+    const positiveResult = null;
+    const pointInside = new Vec3();
+    this.getAveragePointLocal(pointInside);
+
+    for (let i = 0; i < this.faces.length; i++) {
+      let n = normals[i];
+      const v = verts[faces[i][0]]; // We only need one point in the face
+      // This dot product determines which side of the edge the point is
+
+      const vToP = new Vec3();
+      p.vsub(v, vToP);
+      const r1 = n.dot(vToP);
+      const vToPointInside = new Vec3();
+      pointInside.vsub(v, vToPointInside);
+      const r2 = n.dot(vToPointInside);
+
+      if (r1 < 0 && r2 > 0 || r1 > 0 && r2 < 0) {
+        return false; // Encountered some other sign. Exit.
+      }
+    } // If we got here, all dot products were of the same sign.
+
+
+    return positiveResult ? 1 : -1;
+  }
+  /**
+   * Get max and min dot product of a convex hull at position (pos,quat) projected onto an axis.
+   * Results are saved in the array maxmin.
+   * @param result result[0] and result[1] will be set to maximum and minimum, respectively.
+   */
+
+
+  static project(shape, axis, pos, quat, result) {
+    const n = shape.vertices.length;
+    project_worldVertex;
+    const localAxis = project_localAxis;
+    let max = 0;
+    let min = 0;
+    const localOrigin = project_localOrigin;
+    const vs = shape.vertices;
+    localOrigin.setZero(); // Transform the axis to local
+
+    Transform.vectorToLocalFrame(pos, quat, axis, localAxis);
+    Transform.pointToLocalFrame(pos, quat, localOrigin, localOrigin);
+    const add = localOrigin.dot(localAxis);
+    min = max = vs[0].dot(localAxis);
+
+    for (let i = 1; i < n; i++) {
+      const val = vs[i].dot(localAxis);
+
+      if (val > max) {
+        max = val;
+      }
+
+      if (val < min) {
+        min = val;
+      }
+    }
+
+    min -= add;
+    max -= add;
+
+    if (min > max) {
+      // Inconsistent - swap
+      const temp = min;
+      min = max;
+      max = temp;
+    } // Output
+
+
+    result[0] = max;
+    result[1] = min;
+  }
+
+}
+const maxminA = [];
+const maxminB = [];
+const project_worldVertex = new Vec3();
+const project_localAxis = new Vec3();
+const project_localOrigin = new Vec3();
+
+/**
+ * A 3d box shape.
+ * @example
+ *     const size = 1
+ *     const halfExtents = new CANNON.Vec3(size, size, size)
+ *     const boxShape = new CANNON.Box(halfExtents)
+ *     const boxBody = new CANNON.Body({ mass: 1, shape: boxShape })
+ *     world.addBody(boxBody)
+ */
+class Box extends Shape {
+  /**
+   * The half extents of the box.
+   */
+
+  /**
+   * Used by the contact generator to make contacts with other convex polyhedra for example.
+   */
+  constructor(halfExtents) {
+    super({
+      type: Shape.types.BOX
+    });
+    this.halfExtents = halfExtents;
+    this.convexPolyhedronRepresentation = null;
+    this.updateConvexPolyhedronRepresentation();
+    this.updateBoundingSphereRadius();
+  }
+  /**
+   * Updates the local convex polyhedron representation used for some collisions.
+   */
+
+
+  updateConvexPolyhedronRepresentation() {
+    const sx = this.halfExtents.x;
+    const sy = this.halfExtents.y;
+    const sz = this.halfExtents.z;
+    const V = Vec3;
+    const vertices = [new V(-sx, -sy, -sz), new V(sx, -sy, -sz), new V(sx, sy, -sz), new V(-sx, sy, -sz), new V(-sx, -sy, sz), new V(sx, -sy, sz), new V(sx, sy, sz), new V(-sx, sy, sz)];
+    const faces = [[3, 2, 1, 0], // -z
+    [4, 5, 6, 7], // +z
+    [5, 4, 0, 1], // -y
+    [2, 3, 7, 6], // +y
+    [0, 4, 7, 3], // -x
+    [1, 2, 6, 5] // +x
+    ];
+    const axes = [new V(0, 0, 1), new V(0, 1, 0), new V(1, 0, 0)];
+    const h = new ConvexPolyhedron({
+      vertices,
+      faces,
+      axes
+    });
+    this.convexPolyhedronRepresentation = h;
+    h.material = this.material;
+  }
+  /**
+   * Calculate the inertia of the box.
+   */
+
+
+  calculateLocalInertia(mass, target) {
+    if (target === void 0) {
+      target = new Vec3();
+    }
+
+    Box.calculateInertia(this.halfExtents, mass, target);
+    return target;
+  }
+
+  static calculateInertia(halfExtents, mass, target) {
+    const e = halfExtents;
+    target.x = 1.0 / 12.0 * mass * (2 * e.y * 2 * e.y + 2 * e.z * 2 * e.z);
+    target.y = 1.0 / 12.0 * mass * (2 * e.x * 2 * e.x + 2 * e.z * 2 * e.z);
+    target.z = 1.0 / 12.0 * mass * (2 * e.y * 2 * e.y + 2 * e.x * 2 * e.x);
+  }
+  /**
+   * Get the box 6 side normals
+   * @param sixTargetVectors An array of 6 vectors, to store the resulting side normals in.
+   * @param quat Orientation to apply to the normal vectors. If not provided, the vectors will be in respect to the local frame.
+   */
+
+
+  getSideNormals(sixTargetVectors, quat) {
+    const sides = sixTargetVectors;
+    const ex = this.halfExtents;
+    sides[0].set(ex.x, 0, 0);
+    sides[1].set(0, ex.y, 0);
+    sides[2].set(0, 0, ex.z);
+    sides[3].set(-ex.x, 0, 0);
+    sides[4].set(0, -ex.y, 0);
+    sides[5].set(0, 0, -ex.z);
+
+    if (quat !== undefined) {
+      for (let i = 0; i !== sides.length; i++) {
+        quat.vmult(sides[i], sides[i]);
+      }
+    }
+
+    return sides;
+  }
+  /**
+   * Returns the volume of the box.
+   */
+
+
+  volume() {
+    return 8.0 * this.halfExtents.x * this.halfExtents.y * this.halfExtents.z;
+  }
+  /**
+   * updateBoundingSphereRadius
+   */
+
+
+  updateBoundingSphereRadius() {
+    this.boundingSphereRadius = this.halfExtents.length();
+  }
+  /**
+   * forEachWorldCorner
+   */
+
+
+  forEachWorldCorner(pos, quat, callback) {
+    const e = this.halfExtents;
+    const corners = [[e.x, e.y, e.z], [-e.x, e.y, e.z], [-e.x, -e.y, e.z], [-e.x, -e.y, -e.z], [e.x, -e.y, -e.z], [e.x, e.y, -e.z], [-e.x, e.y, -e.z], [e.x, -e.y, e.z]];
+
+    for (let i = 0; i < corners.length; i++) {
+      worldCornerTempPos.set(corners[i][0], corners[i][1], corners[i][2]);
+      quat.vmult(worldCornerTempPos, worldCornerTempPos);
+      pos.vadd(worldCornerTempPos, worldCornerTempPos);
+      callback(worldCornerTempPos.x, worldCornerTempPos.y, worldCornerTempPos.z);
+    }
+  }
+  /**
+   * calculateWorldAABB
+   */
+
+
+  calculateWorldAABB(pos, quat, min, max) {
+    const e = this.halfExtents;
+    worldCornersTemp[0].set(e.x, e.y, e.z);
+    worldCornersTemp[1].set(-e.x, e.y, e.z);
+    worldCornersTemp[2].set(-e.x, -e.y, e.z);
+    worldCornersTemp[3].set(-e.x, -e.y, -e.z);
+    worldCornersTemp[4].set(e.x, -e.y, -e.z);
+    worldCornersTemp[5].set(e.x, e.y, -e.z);
+    worldCornersTemp[6].set(-e.x, e.y, -e.z);
+    worldCornersTemp[7].set(e.x, -e.y, e.z);
+    const wc = worldCornersTemp[0];
+    quat.vmult(wc, wc);
+    pos.vadd(wc, wc);
+    max.copy(wc);
+    min.copy(wc);
+
+    for (let i = 1; i < 8; i++) {
+      const wc = worldCornersTemp[i];
+      quat.vmult(wc, wc);
+      pos.vadd(wc, wc);
+      const x = wc.x;
+      const y = wc.y;
+      const z = wc.z;
+
+      if (x > max.x) {
+        max.x = x;
+      }
+
+      if (y > max.y) {
+        max.y = y;
+      }
+
+      if (z > max.z) {
+        max.z = z;
+      }
+
+      if (x < min.x) {
+        min.x = x;
+      }
+
+      if (y < min.y) {
+        min.y = y;
+      }
+
+      if (z < min.z) {
+        min.z = z;
+      }
+    } // Get each axis max
+    // min.set(Infinity,Infinity,Infinity);
+    // max.set(-Infinity,-Infinity,-Infinity);
+    // this.forEachWorldCorner(pos,quat,function(x,y,z){
+    //     if(x > max.x){
+    //         max.x = x;
+    //     }
+    //     if(y > max.y){
+    //         max.y = y;
+    //     }
+    //     if(z > max.z){
+    //         max.z = z;
+    //     }
+    //     if(x < min.x){
+    //         min.x = x;
+    //     }
+    //     if(y < min.y){
+    //         min.y = y;
+    //     }
+    //     if(z < min.z){
+    //         min.z = z;
+    //     }
+    // });
+
+  }
+
+}
+const worldCornerTempPos = new Vec3();
+const worldCornersTemp = [new Vec3(), new Vec3(), new Vec3(), new Vec3(), new Vec3(), new Vec3(), new Vec3(), new Vec3()];
+
+/**
  * Simple vehicle helper class with spherical rigid body wheels.
  */
 class RigidVehicle {
@@ -8369,6 +8410,49 @@ class Cylinder extends ConvexPolyhedron {
     this.radiusBottom = radiusBottom;
     this.height = height;
     this.numSegments = numSegments;
+  }
+  /**
+   * Get the volume of the cylinder (or cone frustum), computed from its radii and height.
+   * The number of segments only affects the faceting of the hull, not the volume.
+   */
+
+
+  volume() {
+    const rt = this.radiusTop;
+    const rb = this.radiusBottom;
+    const h = this.height;
+    return Math.PI * h * (rt * rt + rt * rb + rb * rb) / 3.0;
+  }
+  /**
+   * Calculates the inertia in the local frame for this shape.
+   * The cylinder is aligned with the local Y axis.
+   */
+
+
+  calculateLocalInertia(mass, target) {
+    const rt = this.radiusTop;
+    const rb = this.radiusBottom;
+    const h = this.height; // Axial inertia. Use the exact expression for a solid cone frustum,
+    // which reduces to m*r^2/2 when the two radii are equal.
+
+    let axial;
+
+    if (Math.abs(rt - rb) < 1e-9) {
+      axial = mass * rt * rt / 2.0;
+    } else {
+      const rt2 = rt * rt;
+      const rb2 = rb * rb;
+      const numerator = rt2 * rt2 + rt2 * rt * rb + rt2 * rb2 + rt * rb2 * rb + rb2 * rb2;
+      const denominator = rt2 + rt * rb + rb2;
+      axial = 3.0 / 10.0 * mass * (numerator / denominator);
+    } // Transverse inertia. For a solid cylinder this is m*(3*r^2+h^2)/12.
+
+
+    const rMean = (rt + rb) / 2.0;
+    const transverse = mass * (3.0 * rMean * rMean + h * h) / 12.0;
+    target.x = transverse;
+    target.y = axial;
+    target.z = transverse;
   }
 
 }
@@ -9600,7 +9684,6 @@ class Trimesh extends Shape {
 
 
   calculateLocalInertia(mass, target) {
-    // Approximate with box inertia
     this.computeLocalAABB(cli_aabb);
     const x = cli_aabb.upperBound.x - cli_aabb.lowerBound.x;
     const y = cli_aabb.upperBound.y - cli_aabb.lowerBound.y;
@@ -12114,7 +12197,7 @@ class World extends EventTarget {
    */
 
   /**
-   * Gravity to use when approximating the friction max force (mu*mass*gravity).
+   * Gravity to use when approximating the friction max force (mu \* mass \* gravity).
    * If undefined, global gravity will be used.
    * Use to enable friction in a World with a null gravity vector (no gravity).
    */
